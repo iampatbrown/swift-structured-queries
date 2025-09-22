@@ -123,6 +123,7 @@ extension TableMacro: ExtensionMacro {
       var isColumnGroup = false
       var isEphemeral = false
       var isGenerated = false
+      var columnGroupPrefix: ExprSyntax?
 
       for attribute in property.attributes {
         guard
@@ -240,6 +241,18 @@ extension TableMacro: ExtensionMacro {
             }
             isGenerated = true
 
+          case .some(let label) where label.text == "namespace":
+            if !argument.expression.isNonEmptyStringLiteral {
+              diagnostics.append(
+                Diagnostic(
+                  node: argument.expression,
+                  message: MacroExpansionErrorMessage("Argument must be a non-empty string literal")
+                )
+              )
+            } else {
+              columnGroupPrefix = argument.expression
+            }
+            
           case let argument?:
             fatalError("Unexpected argument: \(argument)")
           }
@@ -283,7 +296,7 @@ extension TableMacro: ExtensionMacro {
           QueryValue, \
           \(raw: columnQueryValueType?.trimmedDescription ?? "_")\
           >(\
-          keyPath: \\QueryValue.\(identifier)\
+          keyPath: \\QueryValue.\(identifier)\(columnGroupPrefix.map { ", prefix: \($0)" } ?? "")\
           )
           """
         )
@@ -689,6 +702,7 @@ extension TableMacro: MemberMacro {
       var isColumnGroup = false
       var isEphemeral = false
       var isGenerated = false
+      var columnGroupPrefix: ExprSyntax?
 
       for attribute in property.attributes {
         guard
@@ -754,6 +768,13 @@ extension TableMacro: MemberMacro {
             else { continue }
             isGenerated = true
 
+          case .some(let label) where label.text == "namespace":
+            if !argument.expression.isNonEmptyStringLiteral {
+              expansionFailed = true
+            } else {
+              columnGroupPrefix = argument.expression
+            }
+
           case let argument?:
             fatalError("Unexpected argument: \(argument)")
           }
@@ -799,13 +820,13 @@ extension TableMacro: MemberMacro {
           QueryValue, \
           \(raw: columnQueryValueType?.trimmedDescription ?? "_")\
           >(\
-          keyPath: \\QueryValue.\(identifier)\
+          keyPath: \\QueryValue.\(identifier)\(columnGroupPrefix.map { ", prefix: \($0)" } ?? "")\
           )
           """
         )
         allColumns.append((identifier, columnQueryValueType, defaultValue))
-        allColumnNames.append(.group(identifier))
-        writableColumns.append(.group(identifier))
+        allColumnNames.append(.group(identifier, prefix: columnGroupPrefix))
+        writableColumns.append(.group(identifier, prefix: columnGroupPrefix))
       } else if isGenerated {
         columnsProperties.append(
           """
@@ -1181,7 +1202,7 @@ extension TableMacro: MemberAttributeMacro {
 
   fileprivate enum Column {
     case single(TokenSyntax)
-    case group(TokenSyntax)
+    case group(TokenSyntax, prefix: ExprSyntax?)
 
     enum Kind: String {
       case all
@@ -1193,8 +1214,8 @@ extension TableMacro: MemberAttributeMacro {
       case .single(let column):
         return "[QueryValue.columns.\(column)]"
 
-      case .group(let columns):
-        return #"\#(moduleName).ColumnGroup.\#(raw: kind)Columns(keyPath: \QueryValue.\#(columns))"#
+      case .group(let columns, let prefix):
+        return #"\#(moduleName).ColumnGroup.\#(raw: kind)Columns(keyPath: \QueryValue.\#(columns)\#(prefix.map { ", prefix: \($0)" } ?? ""))"#
       }
     }
   }

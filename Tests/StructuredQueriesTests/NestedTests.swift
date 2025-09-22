@@ -389,6 +389,60 @@ extension SnapshotTests {
         """
       }
     }
+
+    @Test func duplicateTypes() throws {
+      try db.execute(
+        #sql(
+          """
+          CREATE TABLE "itemFilters" (
+            "dateLowerBound" TEXT NOT NULL,
+            "dateUpperBound" TEXT NOT NULL,
+            "quantityLowerBound" TEXT NOT NULL,
+            "quantityUpperBound" TEXT NOT NULL
+          )
+          """
+        )
+      )
+      assertQuery(
+        ItemFilter
+          .insert {
+            ItemFilter(
+              date: .init(
+                lowerBound: Date(timeIntervalSinceReferenceDate: 0),
+                upperBound: Date(timeIntervalSinceReferenceDate: 1_234_567_890)
+              ),
+              quantity: .init(
+                lowerBound: 42,
+                upperBound: 1729
+              )
+            )
+          }
+          .returning(\.self)
+      ) {
+        """
+        INSERT INTO "itemFilters"
+        ("dateLowerBound", "dateUpperBound", "quantityLowerBound", "quantityUpperBound")
+        VALUES
+        ('2001-01-01 00:00:00.000', '2040-02-14 23:31:30.000', 42, 1729)
+        RETURNING "dateLowerBound", "dateUpperBound", "quantityLowerBound", "quantityUpperBound"
+        """
+      } results: {
+        """
+        ┌─────────────────────────────────────────────────┐
+        │ ItemFilter(                                     │
+        │   date: RangeData(                              │
+        │     lowerBound: Date(2001-01-01T00:00:00.000Z), │
+        │     upperBound: Date(2040-02-14T23:31:30.000Z)  │
+        │   ),                                            │
+        │   quantity: RangeData(                          │
+        │     lowerBound: 42,                             │
+        │     upperBound: 1729                            │
+        │   )                                             │
+        │ )                                               │
+        └─────────────────────────────────────────────────┘
+        """
+      }
+    }
   }
 }
 
@@ -448,4 +502,21 @@ private struct Metadata: Identifiable {
 private struct MetadataID: Hashable {
   let recordID: UUID
   let recordType: String
+}
+
+@Table
+private struct ItemFilter {
+//  @Columns(as: Range<Date>.TableRepresentation.self) is this possible?
+//  var date: Range<Date>
+//  @Columns(namespace: .default) ???
+  @Columns(namespace: "date")
+  var date: RangeData<Date>
+  @Columns(namespace: "quantity")
+  var quantity: RangeData<Int>
+}
+
+@Table
+private struct RangeData<Bound: QueryRepresentable & QueryBindable> where Bound.QueryOutput == Bound {
+  var lowerBound: Bound
+  var upperBound: Bound
 }

@@ -51,6 +51,7 @@ public macro Column(
 
 @attached(peer)
 public macro Columns(
+  namespace: String = "", // Possibly an enum or something instead
   // as representableType: (any QueryRepresentable.Type)? = nil,
   primaryKey: Bool = false
 ) =
